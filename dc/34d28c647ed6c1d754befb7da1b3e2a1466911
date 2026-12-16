@@ -1,0 +1,20 @@
+.github/workflows/malware-pr-review.lock.yml
+  h_b19ef7e7aefc9f 1-2410
+.github/workflows/malware-pr-review.lock.yml.license
+  h_b19ef7e7aefc9f 1-2
+.github/workflows/malware-pr-review.md
+  h_b19ef7e7aefc9f 1-687
+.github/workflows/malware-pr-review.md.license
+  h_b19ef7e7aefc9f 1-2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "dc34d28c647ed6c1d754befb7da1b3e2a1466911",
+  "prompts": {},
+  "humans": {
+    "h_b19ef7e7aefc9f": {
+      "author": "Ivan Alvarez Sabin <ivanasabi@inditex.com>"
+    }
+  }
+}
