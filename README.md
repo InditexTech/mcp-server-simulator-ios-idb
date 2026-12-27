@@ -2,17 +2,38 @@
 
 [![MCP Server](https://glama.ai/mcp/servers/@InditexTech/mcp-server-simulator-ios-idb/badge)](https://glama.ai/mcp/servers/@InditexTech/mcp-server-simulator-ios-idb)
 
-A Model Context Protocol (MCP) server that enables LLMs to interact with iOS simulators through natural language commands.
+A Model Context Protocol (MCP) server that enables LLMs to interact with **iOS and tvOS simulators** through natural language commands.
 
 ## ℹ️ Overview
 
-This MCP server provides a bridge between Large Language Models (LLMs) and iOS simulators, offering comprehensive control through natural language commands. Here's what it can do:
+This MCP server provides a bridge between Large Language Models (LLMs) and Apple's CoreSimulator targets (**iOS** and **tvOS** simulators), offering comprehensive control through natural language commands. Here's what it can do:
 
 For detailed usage, see the Installation guide and Supported Commands sections. You can use this server either through direct MCP integration or as a standalone library.
 
 Check out the Architecture section to understand how the components work together to enable natural language control of iOS simulators. For the full execution flow, component contracts, and the session model, see [ARCHITECTURE.md](ARCHITECTURE.md). Guidance for agents and contributors working on this repository is in [AGENTS.md](AGENTS.md).
 
 ![demo](demo/demo.gif)
+
+### 📺 tvOS demo (real Apple TV simulator)
+
+Recorded against a disposable Apple TV simulator by sending natural-language instructions to the MCP server. Left to right, top to bottom: the focus starts on *Primary Action* (`Status: idle`); `press remote down` moves it to *Secondary Action*; `press remote select` activates it (`Status: secondary`); `pulsar mando arriba` moves it back; `press remote select` activates *Primary* (`Status: primary`); `press remote menu` returns to the tvOS home screen.
+
+![tvOS demo contact sheet](demo/tvos/contact-sheet.png)
+
+![tvOS demo](demo/tvos/tvos-demo.gif)
+
+- [Full video (MP4)](demo/tvos/tvos-demo.mp4)
+- [Instruction transcript](demo/tvos/transcript.md), including the honest rejection of `tap`, `swipe` and `set orientation` on a device without a touchscreen.
+
+Reproduce it (requires Xcode, a tvOS Simulator runtime and `idb`; the script creates and deletes its own disposable simulator):
+
+```bash
+npm ci && npm run build
+xcodebuild -downloadPlatform tvOS   # once, if no tvOS runtime is installed
+node demo/tvos/demo-tvos.mjs ./tvos-demo-out
+```
+
+Accessibility reads (`focused`) and `tap element` on tvOS are not part of this demo; see the note on `idb` 1.7.8 under *Supported Commands*.
 
 ### 🎮 Simulator Control
 - Create and manage simulator sessions
@@ -27,10 +48,10 @@ Check out the Architecture section to understand how the components work togethe
 - Handle app permissions and configurations
 
 ### 🖱️ UI Interaction & Testing
-- Interact with the simulator UI
-- Execute tap, swipe, and button press actions
+- Interact with the simulator UI across touch (iOS) and focus-based (tvOS) interfaces
+- Execute coordinate tap/swipe (iOS), Siri Remote navigation (`up`, `down`, `left`, `right`, `select`, `menu`), and hardware button presses (including `PLAY_PAUSE`, `VOLUME_UP`, `VOLUME_DOWN`, `EJECT`)
 - Input text and key sequences
-- Access accessibility elements for UI testing
+- Inspect focus-aware accessibility hierarchies (`focused`, `enabled`) and activate elements directly by label or identifier
 - Record videos of UI interactions
 
 ### 🛠️ Development & Debugging
@@ -53,10 +74,13 @@ Check out the Architecture section to understand how the components work togethe
 
 ## 📋 Requirements
 
-- **macOS**: Required for iOS simulator support
-- **Node.js**: v20.0.0 or higher
+- **macOS**: 15 or later on Apple Silicon (arm64), required by idb
+- **Node.js**: v24.22.1 LTS or later (CI uses 24.22.1)
+- **npm**: v12.2.0 (install with `npm install --global npm@12.2.0` after selecting Node)
 - **Homebrew**: Required for installing dependencies
-- **XCode**: With iOS simulators installed
+- **Xcode**: 26 or later, selected as the active developer directory, with iOS simulators installed (install the optional **tvOS** Simulator runtime via `xcodebuild -downloadPlatform tvOS` when targeting Apple TV simulators)
+
+> **Platform scope (iOS & tvOS Simulators vs. macOS):** This server automates sandboxed **CoreSimulator** targets (`iOS` and `tvOS`) through `xcrun simctl` and Meta's `idb` (`FBSimulatorControl` + `SimulatorFrameworkBridge-iOS` / `SimulatorFrameworkBridge-tvOS`). Native **macOS** and **Mac Catalyst** desktop applications are intentionally out of scope: CoreSimulator provides no macOS simulator, and `idb_companion`'s `MacDevice` target implements `xctest` bundle execution only (HID events, accessibility reads/actions, screenshots, video capture, and log streaming are unsupported on `MacDevice`).
 
 ## 🚀 Installation
 
@@ -76,12 +100,11 @@ Alternatively, you can install it manually:
 git clone https://github.com/InditexTech/mcp-server-simulator-ios-idb.git
 cd mcp-server-simulator-ios-idb
 
-# Create and activate Python virtual environment
-python3 -m venv venv
-source venv/bin/activate  # On Unix/macOS
+# Install the locked dependencies (also installs native idb dependencies)
+npm ci
 
-# Install dependencies
-npm install
+# Check TypeScript, including tests
+npm run typecheck
 
 # Build the project
 npm run build
@@ -91,14 +114,31 @@ npm start
 
 # Run tests
 npm test
+
+# Run opt-in integration tests against a real, disposable iOS simulator
+# (never touch your existing simulators; requires idb + Xcode locally)
+npm run test:integration
+
+# Run opt-in integration tests against a real, disposable tvOS (Apple TV) simulator
+# (requires an installed tvOS Simulator runtime in Xcode)
+npm run test:integration:tvos
 ```
 
 The installation process will automatically:
-1. Check if you're running macOS
-2. Install idb-companion via Homebrew
-3. Install fb-idb via pip in the virtual environment
+1. Check macOS 15+, Apple Silicon, Homebrew and Xcode 26+ prerequisites
+2. Install the official `meta/fb/idb` Homebrew metapackage, which provides matching client and companion versions (currently 1.7.8); on Homebrew versions with trust controls, trust only the `idb`, `idb-cli` and `idb-companion` formulae
+3. Verify the effective executable paths and versions
 
-Note: Make sure to keep the virtual environment activated while using the server. If you close your terminal and come back later, you'll need to reactivate the virtual environment with the `source venv/bin/activate` command before running `npm start`.
+Python and its dependencies are managed by Homebrew; no project virtual environment is needed. If migrating from the old installation, deactivate the old venv and ensure Homebrew's `bin` directory is on the PATH used by your terminal and MCP host. The installer rejects executables that shadow Homebrew's installation; it does not delete the old venv.
+
+Homebrew follows the current stable tap rather than `package-lock.json`. Record the installed versions with `brew list --versions meta/fb/idb meta/fb/idb-cli meta/fb/idb-companion`. To update an existing native installation, run `brew update && brew upgrade meta/fb/idb meta/fb/idb-cli meta/fb/idb-companion`, then rerun `npm ci` to verify it.
+
+If you installed `idb` from the older `facebook/fb` tap (GitHub renamed the `facebook` organization to `meta`), Homebrew refuses to install the same formula names from `meta/fb`. The installer detects this from the installed receipts, changes nothing and stops with instructions. Migrate once, then rerun the installation (the installer re-establishes formula trust for `meta/fb/idb`, `meta/fb/idb-cli` and `meta/fb/idb-companion`):
+
+```bash
+brew uninstall idb idb-cli idb-companion
+npm ci
+```
 
 ## 🔌 MCP Integration
 
@@ -231,7 +271,29 @@ The NLParser supports the following natural language commands:
 | Boot simulator | Boots a simulator by UDID | "boot simulator 5A321B8F-4D85-4267-9F79-2F5C91D142C2" |
 | Shutdown simulator | Shuts down a simulator | "shutdown simulator 5A321B8F-4D85-4267-9F79-2F5C91D142C2" |
 | Focus simulator | Brings simulator window to front | "focus simulator", "bring simulator to front" |
+| Check simulator | Checks if the current simulator session is booted | "check simulator", "is simulator booted" |
 | List simulator sessions | Lists active simulator sessions | "list simulator sessions", "show active sessions" |
+| Set hinge angle | Sets foldable hinge angle (0°..180°) and confirms measured angle | "fold to 120 degrees", "plegar a 120 grados", "unfold simulator" |
+| Read posture | Reads hinge angle, orientation, and active/integrated displays | "read posture", "leer postura", "get simulator posture" |
+| Set orientation | Sets physical orientation and verifies expected posture | "set orientation to landscape left", "rotate simulator to portrait expecting angle 0 and active display outer" |
+
+### 📲 Real Devices (issue #22)
+| Command | Description | Example |
+|---------|-------------|---------|
+| Create device session | Creates a session on a paired iPhone/iPad (single device needs no name) | "create device session", "create device session with iPhone de Arturo", "connect to physical device 00008101-000A0C123456001E" |
+| List devices | Lists physical devices paired with this Mac | "list devices", "listar dispositivos físicos" |
+| Check device | Checks the device session is still connected and available | "check device", "is device connected" |
+| Device info | Describes the device behind the session (name, OS, connection) | "device info", "información del dispositivo" |
+
+Device sessions share the app lifecycle (`install`/`launch`/`terminate`/`uninstall`/`list apps`),
+logs, crash logs, screenshots and `open url` commands with simulator sessions — everything
+`idb` itself supports on devices over USB or Wi-Fi. Simulator-only operations (boot/shutdown/
+focus, hinge/posture/orientation, video recording, coordinate taps, swipes, HID text/keys and
+display selection) are rejected with actionable errors instead of failing inside `idb`.
+
+**Prerequisites on the device**: pair it with the Mac (Xcode → Devices, or `devicectl`),
+trust the computer, and enable *Developer Mode* (Settings › Privacy & Security). The device
+appears in `list devices` only when `idb list-targets --only device` reports it as `Available`.
 
 ### 📱 App Management
 | Command | Description | Example |
@@ -241,37 +303,47 @@ The NLParser supports the following natural language commands:
 | Terminate app | Terminates a running app | "terminate app com.example.app" |
 | Uninstall app | Uninstalls an app | "uninstall app com.example.app" |
 | List apps | Lists installed applications | "list apps", "show installed apps" |
-| Check if app installed | Checks if an app is installed | "is app com.example.app installed" |
+| Check if app installed | Checks if an app is installed | "is app com.example.app installed", "check app com.example.app" |
 
 ### 🖱️ UI Interaction
 | Command | Description | Example |
 |---------|-------------|---------|
-| Tap | Taps at specific coordinates | "tap at 100, 200" |
-| Swipe | Performs a swipe gesture | "swipe from 100, 200 to 300, 400" |
-| Press button | Presses a device button | "press button HOME", "press button SIRI" |
-| Input text | Types text | "input text Hello World" |
+| Tap | Taps at specific coordinates (iOS touch targets) | "tap at 100, 200" |
+| Swipe | Performs a swipe gesture (iOS touch targets) | "swipe from 100, 200 to 300, 400" |
+| Press button | Presses a hardware button (`APPLE_PAY`, `HOME`, `LOCK`, `SIDE_BUTTON`, `SIRI`, `PLAY_PAUSE`, `VOLUME_UP`, `VOLUME_DOWN`, `EJECT`) | "press device button HOME", "press device button PLAY_PAUSE" |
+| Press remote | Sends a Siri Remote focus-navigation action for tvOS (`up`, `down`, `left`, `right`, `select`, `menu`) | "press remote down", "press remote select", "pulsar mando arriba" |
+| Input text | Types text via HID keyboard events | "input text Hello World" |
 | Press key | Presses a key by code | "press key 4" |
 | Press key sequence | Presses a sequence of keys | "press key sequence 4 5 6" |
+
+> **Note on tvOS focus navigation:** Apple TV simulators have no touchscreen digitizer, so coordinate `tap` and `swipe` commands are rejected with actionable guidance on tvOS sessions. Move focus with `press remote up|down|left|right|menu` and activate controls with `press remote select`. Reading the accessibility tree of an Apple TV (`describe all elements`, including `focused`) and `tap element` need an `idb` build that routes accessibility to the Apple TV's TV output; the published `idb` 1.7.8 fails those calls on tvOS with `Simulator currently reports no active integrated display` (fixed upstream in facebook/idb `81d0f6416`, after 1.7.8). `tap element` works on iOS today and will work on tvOS once the companion is updated.
+
+> **Note on `Input text` delivery semantics:** `input text` dispatches US-ANSI HID keyboard events through `idb ui text` and returns `success: true` when the events are sent to the simulator, even if no editable text control currently holds keyboard focus — focus the target field first (for example with `tap`). The parser trims leading and trailing instruction whitespace while preserving leading zeros (`0123`), mixed case (`AbC`), and interior spaces. Final text observed in UI controls also reflects target-control and simulator keyboard settings: app-level autocorrection/smart-punctuation traits, simulator hardware keyboard layout for non-alphanumeric symbols, and iOS's system-wide double-space `"."` shortcut (`KeyboardPeriodShortcut`), which converts the first pair of rapid spaces immediately after a word character into `". "` (e.g., `left   space` → `left.  space`) even when a `UITextField` disables `autocorrectionType` and smart punctuation.
 
 ### ♿ Accessibility
 | Command | Description | Example |
 |---------|-------------|---------|
-| Describe elements | Lists all accessibility elements (not implemented yet) | "describe all elements", "show accessibility elements" |
-| Describe point | Describes element at coordinates (not implemented yet) | "describe point 100, 200", "what's at 150, 300" |
+| Describe elements | Lists all accessibility elements on screen (including `focused` and `enabled` states) | "describe all elements", "show accessibility elements" |
+| Describe point | Describes accessibility element at coordinates | "describe point 100, 200", "what's at 150, 300" |
+| Tap element | Activates an accessibility element by label (`AXLabel`) or unique identifier (`AXUniqueId`) | "tap element \"Play\"", "tap element with id \"loginButton\"", "tocar elemento \"Reproducir\"" |
 
 ### 📸 Capture and Logs
 | Command | Description | Example |
 |---------|-------------|---------|
-| Take screenshot | Captures a screenshot | "take screenshot", "capture screen" |
-| Record video | Records screen activity (not implemented yet) | "record video /path/output.mp4" |
-| Stop recording | Stops video recording (not implemented yet) | "stop recording", "stop video recording" |
+| Take screenshot | Captures the active display by default, a selected display (`outer`, `inner`, `active`), or all displays | "take screenshot", "take screenshot of all displays", "toma captura de todas las pantallas", "take screenshot of outer display to /path/outer.png" |
+| Record video | Records screen activity to an MP4 file | "record video /path/output.mp4" |
+| Stop recording | Stops active video recording for the session | "stop recording", "stop video recording" |
 | Get logs | Retrieves system or app logs | "get logs", "get logs for com.example.app" |
+
+Omitting `outputPath` returns native MCP `image/png` content (including labelled PNG content blocks when selecting a display or `all displays`); supplying `outputPath` with `all displays` writes suffixed files (e.g. `shot-outer.png`, `shot-inner.png`).
+
+If the active panel cannot be determined, posture reports `activeDisplay: null` and an active-display capture fails rather than guessing. Explicit panel captures still work when the PNGs are valid; their activity labels can be unknown.
 
 ### 🐛 Debug
 | Command | Description | Example |
 |---------|-------------|---------|
-| Start debug | Starts a debug session (not implemented yet) | "debug app com.example.app", "start debug com.example.app" |
-| Stop debug | Stops a debug session (not implemented yet) | "stop debug", "terminate debug session" |
+| Start debug | Starts a debug session for an app and returns its port | "debug app com.example.app", "start debug com.example.app" |
+| Stop debug | Stops the active debug session | "stop debug", "terminate debug session" |
 | Debug status | Gets debug session status | "debug status", "show debug info" |
 
 ### 💥 Crash Logs
@@ -292,7 +364,7 @@ The NLParser supports the following natural language commands:
 | Approve permissions | Approves app permissions | "approve permissions com.example.app photos camera" |
 | Update contacts | Updates contacts database | "update contacts /path/to/contacts.sqlite" |
 
-The interface supports all commands available in the idb CLI tool, providing a comprehensive set of operations for iOS simulator automation.
+The server supports the natural-language commands listed above; custom `IIDBManager` implementations that omit optional methods fail explicitly with `Command not supported by the IDB manager: <method>`.
 
 ## 🔍 Architecture
 
@@ -337,6 +409,73 @@ const result = await useMcpTool({
   }
 });
 ```
+
+## 🧪 Testing
+
+### Mocked unit tests (default)
+
+`npm test` runs only the mocked unit suites under `src/**/__tests__/`. They
+never create, boot, or modify any simulator:
+
+- `CommandWiring.test.ts` asserts a hand-written canonical table: every parser
+  example reaches exactly one `IDBManager` method with exact arguments, and no
+  other method is called. Partial `IIDBManager` implementations omitting
+  optional methods fail with `Command not supported by the IDB manager: <method>`
+  and zero manager calls.
+- `CommandRegressionMatrix.test.ts` covers each regression class fixed by
+  PR #71 (exact command mapping, case/leading-zero preservation, earliest and
+  longest parser match, explicit crash-log deletion scope, session threading).
+- `IDBManager.test.ts` pins the `idb` / `xcrun simctl` argv, response, and
+  error contracts of the wired commands. These are **wiring contracts
+  only**: passing here does not prove the real CLI accepts those arguments.
+
+### Opt-in integration tests (real simulator)
+
+```bash
+npm run test:integration        # Disposable iOS (iPhone) simulator
+npm run test:integration:tvos   # Disposable tvOS (Apple TV) simulator
+# SIM_TVOS_ACCESSIBILITY=1 npm run test:integration:tvos also runs the tvOS
+# accessibility/`tap element` scenario; it needs an idb newer than 1.7.8.
+```
+
+Runs only with the dedicated Jest config (`jest.integration.config.js`) and
+`IOS_SIM_INTEGRATION=1`; it is never enabled by `npm test` or CI. The suite:
+
+1. Creates exactly **one disposable simulator** named `mcp-integration-<id>`
+   from an available runtime/device pair (polled for real `Booted` state —
+   no blind sleeps).
+2. Drives the full stack through the **real MCP protocol**: spawns
+   `dist/index.js` and speaks JSON-RPC over stdio with the MCP SDK Client
+   (transport → parser → adapters → `IDBManager` → `idb`/`simctl`).
+3. Asserts observable effects: owned device in the inventory, accurate booted
+   listing, natural-language verification (`is simulator booted`,
+   `is app … installed`), PNG signature of screenshots, MP4 container
+   recording (`record video` / `stop recording`), debug server lifecycle,
+   accessibility inspection (`describe all elements`, `describe point`),
+   deterministic `input text` semantics (unfocused no-op vs focused
+   preservation of leading zeros, mixed case, and consecutive spaces), Safari
+   launch/list/terminate, URL opening through the fixture's own
+   `mcpfixture://` scheme (the app renders the URL it receives via
+   `onOpenURL`; no external network), and uninstall/`bundleId` truthfulness
+   with a compiled fixture app (`com.inditex.mcp.fixture.demo`).
+4. Verifies unrecognized instructions fail honestly over the wire.
+5. Guarantees cleanup: teardown shuts down and deletes the owned device by
+   its exact UDID even when tests fail, and terminates the `idb_companion`
+   process spawned for the owned UDID (exact argv match, current user only,
+   PID-reuse fail-closed) plus its `/tmp/idb/<udid>` socket. Existing
+   simulators and other users' processes are never touched; every run
+   asserts their recorded pre-run state is unchanged.
+6. Captures nothing sensitive: the run reads no real crash logs (a crash
+   command smoke was removed on purpose — on current runtimes the CLI mixes
+   host operating-system crash reports into per-device output, so a real
+   smoke would ingest sensitive host data; the command's parsing contract
+   is covered by synthetic unit tests instead), and CI failure artifacts
+   whitelist only the suite-owned artifacts directory (screenshots captured
+   by the suite and the sanitized run summary); the generic `logs/` output
+   of the server is never uploaded.
+
+Requires `idb` and `fb-idb` already installed (`npm ci` on macOS). The run
+takes several minutes (simulator boot + fixture build).
 
 ## 🙏 Acknowledgments
 

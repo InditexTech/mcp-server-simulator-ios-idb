@@ -17,6 +17,13 @@ export enum CommandType {
   BOOT_SIMULATOR = 'bootSimulator',
   SHUTDOWN_SIMULATOR = 'shutdownSimulator',
   FOCUS_SIMULATOR = 'focusSimulator',
+  CREATE_DEVICE_SESSION = 'createDeviceSession',
+  LIST_CONNECTED_DEVICES = 'listConnectedDevices',
+  CHECK_DEVICE = 'checkDevice',
+  GET_DEVICE_INFO = 'getDeviceInfo',
+  SET_HINGE_ANGLE = 'setHingeAngle',
+  GET_POSTURE = 'getPosture',
+  SET_ORIENTATION = 'setOrientation',
 
   // Application management commands
   INSTALL_APP = 'installApp',
@@ -29,6 +36,7 @@ export enum CommandType {
   TAP = 'tap',
   SWIPE = 'swipe',
   PRESS_BUTTON = 'pressButton',
+  PRESS_REMOTE = 'pressRemote',
   INPUT_TEXT = 'inputText',
   PRESS_KEY = 'pressKey',
   PRESS_KEY_SEQUENCE = 'pressKeySequence',
@@ -36,6 +44,7 @@ export enum CommandType {
   // Accessibility commands
   DESCRIBE_ALL_ELEMENTS = 'describeAllElements',
   DESCRIBE_POINT_ELEMENT = 'describePointElement',
+  TAP_ELEMENT = 'tapElement',
 
   // Capture and logging commands
   TAKE_SCREENSHOT = 'takeScreenshot',

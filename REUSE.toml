@@ -17,6 +17,7 @@ path = [
     "repolinter.json",
     "tsconfig.json",
     "jest.config.js",
+    "jest.integration.config.js",
     "glama.json",
     "sonar-project.properties",
 ]
@@ -44,6 +45,11 @@ SPDX-FileCopyrightText = "2025 Industria Textil de Diseño, S.A."
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
+path = [".github/pull_request_template.md", "docs/release-notes/**"]
+SPDX-FileCopyrightText = "2025 Industria Textil de Diseño, S.A."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
 path = "CHANGELOG.md"
 SPDX-FileCopyrightText = "2025 Industria Textil de Diseño, S.A."
 SPDX-License-Identifier = "Apache-2.0"
@@ -54,6 +60,16 @@ SPDX-FileCopyrightText = "2025 Industria Textil de Diseño, S.A."
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
+path = "demo/tvos/**"
+SPDX-FileCopyrightText = "2025 Industria Textil de Diseño, S.A."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
 path = "src/**/__tests__/*"
+SPDX-FileCopyrightText = "2025 Industria Textil de Diseño, S.A."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "src/**/__integration__/**"
 SPDX-FileCopyrightText = "2025 Industria Textil de Diseño, S.A."
 SPDX-License-Identifier = "Apache-2.0"

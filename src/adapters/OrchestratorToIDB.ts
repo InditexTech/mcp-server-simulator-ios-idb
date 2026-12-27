@@ -71,6 +71,22 @@ export class OrchestratorToIDB {
           result = await this.idbManager.listBootedSimulators();
           break;
 
+        case CommandType.CREATE_DEVICE_SESSION:
+          result = await this.requireMethod('createDeviceSession')(command.parameters);
+          break;
+
+        case CommandType.LIST_CONNECTED_DEVICES:
+          result = await this.requireMethod('listConnectedDevices')();
+          break;
+
+        case CommandType.CHECK_DEVICE:
+          result = await this.requireMethod('isDeviceConnected')(sid);
+          break;
+
+        case CommandType.GET_DEVICE_INFO:
+          result = await this.requireMethod('getDeviceInfo')(sid);
+          break;
+
         case CommandType.BOOT_SIMULATOR:
           await this.idbManager.bootSimulatorByUDID(command.parameters.udid);
           result = { udid: command.parameters.udid };
@@ -141,10 +157,16 @@ export class OrchestratorToIDB {
 
         // Screenshot and logging commands
         case CommandType.TAKE_SCREENSHOT:
-          result = await this.idbManager.takeScreenshot(
-            sid,
-            command.parameters.outputPath
-          );
+          result = command.parameters.display !== undefined
+            ? await this.idbManager.takeScreenshot(
+                sid,
+                command.parameters.outputPath,
+                command.parameters.display
+              )
+            : await this.idbManager.takeScreenshot(
+                sid,
+                command.parameters.outputPath
+              );
           break;
 
         case CommandType.GET_SYSTEM_LOGS:
@@ -166,6 +188,22 @@ export class OrchestratorToIDB {
           result = { sessionId: sid };
           break;
 
+        case CommandType.SET_HINGE_ANGLE:
+          result = await this.requireMethod('setHingeAngle')(sid, params.angle);
+          break;
+
+        case CommandType.GET_POSTURE:
+          result = await this.requireMethod('getPosture')(sid);
+          break;
+
+        case CommandType.SET_ORIENTATION:
+          result = await this.requireMethod('setOrientation')(
+            sid,
+            params.orientation,
+            params.expectedPosture
+          );
+          break;
+
         case CommandType.UNINSTALL_APP:
           await this.requireMethod('uninstallApp')(sid, params.bundleId);
           result = { bundleId: params.bundleId };
@@ -178,6 +216,11 @@ export class OrchestratorToIDB {
         case CommandType.PRESS_BUTTON:
           await this.requireMethod('pressButton')(sid, params.button, params.duration);
           result = { button: params.button };
+          break;
+
+        case CommandType.PRESS_REMOTE:
+          await this.requireMethod('pressRemote')(sid, params.action, params.duration);
+          result = { action: params.action };
           break;
 
         case CommandType.INPUT_TEXT:
@@ -204,13 +247,20 @@ export class OrchestratorToIDB {
           result = await this.requireMethod('describePointElement')(sid, params.x, params.y);
           break;
 
+        case CommandType.TAP_ELEMENT:
+          await this.requireMethod('tapElement')(sid, params.marker, params.matchKey);
+          result = { marker: params.marker, matchKey: params.matchKey ?? 'AXLabel' };
+          break;
+
         case CommandType.START_VIDEO_RECORDING:
           result = await this.requireMethod('startVideoRecording')(sid, params.outputPath);
           break;
 
         case CommandType.STOP_VIDEO_RECORDING:
           await this.requireMethod('stopVideoRecording')(sid, params.recordingId);
-          result = { recordingId: params.recordingId };
+          result = params.recordingId !== undefined
+            ? { sessionId: sid, recordingId: params.recordingId }
+            : { sessionId: sid };
           break;
 
         // Debug commands

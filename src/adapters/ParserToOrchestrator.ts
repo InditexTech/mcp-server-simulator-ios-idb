@@ -34,6 +34,13 @@ export class ParserToOrchestrator {
       'boot simulator': CommandType.BOOT_SIMULATOR,
       'shutdown simulator': CommandType.SHUTDOWN_SIMULATOR,
       'focus simulator': CommandType.FOCUS_SIMULATOR,
+      'create device session': CommandType.CREATE_DEVICE_SESSION,
+      'list devices': CommandType.LIST_CONNECTED_DEVICES,
+      'check device': CommandType.CHECK_DEVICE,
+      'get device info': CommandType.GET_DEVICE_INFO,
+      'set hinge angle': CommandType.SET_HINGE_ANGLE,
+      'get posture': CommandType.GET_POSTURE,
+      'set orientation': CommandType.SET_ORIENTATION,
 
       // Application management commands
       'install app': CommandType.INSTALL_APP,
@@ -46,6 +53,7 @@ export class ParserToOrchestrator {
       'tap': CommandType.TAP,
       'swipe': CommandType.SWIPE,
       'press device button': CommandType.PRESS_BUTTON,
+      'press remote': CommandType.PRESS_REMOTE,
       'input text': CommandType.INPUT_TEXT,
       'press key': CommandType.PRESS_KEY,
       'press key sequence': CommandType.PRESS_KEY_SEQUENCE,
@@ -53,6 +61,7 @@ export class ParserToOrchestrator {
       // Accessibility commands
       'describe elements': CommandType.DESCRIBE_ALL_ELEMENTS,
       'describe point': CommandType.DESCRIBE_POINT_ELEMENT,
+      'tap element': CommandType.TAP_ELEMENT,
 
       // Capture and logging commands
       'capture screen': CommandType.TAKE_SCREENSHOT,
@@ -76,6 +85,10 @@ export class ParserToOrchestrator {
       'add media': CommandType.ADD_MEDIA,
       'approve permissions': CommandType.APPROVE_PERMISSIONS,
       'update contacts': CommandType.UPDATE_CONTACTS,
+
+      // Verification commands
+      'check app': CommandType.IS_APP_INSTALLED,
+      'check simulator': CommandType.IS_SIMULATOR_BOOTED,
 
       // Legacy aliases (mostly Spanish), accepted from custom IParser implementations
       'crear sesión': CommandType.CREATE_SIMULATOR_SESSION,
@@ -102,6 +115,10 @@ export class ParserToOrchestrator {
       'tocar': CommandType.TAP,
       'pulsar': CommandType.TAP,
       'deslizar': CommandType.SWIPE,
+      'pulsar mando': CommandType.PRESS_REMOTE,
+      'presionar mando': CommandType.PRESS_REMOTE,
+      'tocar elemento': CommandType.TAP_ELEMENT,
+      'pulsar elemento': CommandType.TAP_ELEMENT,
       
       // Screenshot and logs commands
       'capturar pantalla': CommandType.TAKE_SCREENSHOT,
@@ -210,6 +227,19 @@ export class ParserToOrchestrator {
         // Convert autoboot to boolean if it's a string
         if (typeof parameters.autoboot === 'string') {
           parameters.autoboot = parameters.autoboot.toLowerCase() === 'true';
+        }
+        break;
+
+      case CommandType.SET_HINGE_ANGLE:
+        if (parameters.angle !== undefined) {
+          parameters.angle = Number(parameters.angle);
+        }
+        break;
+
+      case CommandType.PRESS_BUTTON:
+      case CommandType.PRESS_REMOTE:
+        if (parameters.duration !== undefined) {
+          parameters.duration = Number(parameters.duration);
         }
         break;
     }

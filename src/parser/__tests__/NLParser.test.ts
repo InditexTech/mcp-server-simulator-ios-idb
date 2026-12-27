@@ -149,6 +149,152 @@ describe('NLParser', () => {
       expect(result.parameters.text).toBe('hello world');
       expect(result.parameters.mixedValue).toBe('123abc');
     });
+
+    it('should preserve numeric display selectors as strings', async () => {
+      const parsed = await parser.parseInstruction('take a screenshot of display 3');
+      const normalized = await parser.normalizeParameters(parsed);
+      expect(normalized.command).toBe('capture screen');
+      expect(normalized.parameters.display).toBe('3');
+      expect(typeof normalized.parameters.display).toBe('string');
+    });
+  });
+
+  describe('foldable posture and display-selectable commands', () => {
+    it.each([
+      'fold to 1e2 degrees',
+      'plegar a 120,5 grados',
+      'set hinge angle to 120degrees extra',
+      'fold to 120 degrees-ish',
+      'fold opening',
+      'take screenshot of the exterior',
+      'take screenshot of outerwear',
+      'take screenshot of all displays extra',
+      'take screenshot of',
+      'toma captura de todas las pantallas extra',
+      'capturar pantalla exterior y algo más'
+    ])('rejects partial hinge or capture instructions: %s', async instruction => {
+      await expect(parser.parseInstruction(instruction)).rejects.toThrow('Could not understand the instruction');
+    });
+
+    it.each([
+      'set orientation to portrait expecting angle banana',
+      'set orientation to portrait expecting angle 120 and nonsense',
+      'set orientation to portrait expecting',
+      'rotar a vertical verificando pantalla exterior y cualquier cosa',
+      'cambiar orientación a vertical esperando ángulo 200',
+      'rotar a vertical verificando ángulo 90 y ángulo 120'
+    ])('rejects the entire malformed expectation: %s', async instruction => {
+      await expect(parser.parseInstruction(instruction)).rejects.toThrow('Invalid expected posture');
+    });
+
+    it.each([
+      ['capturar pantalla en /ruta/Captura.png', 'capture screen', { outputPath: '/ruta/Captura.png' }],
+      ['tomar una captura de la pantalla en /ruta/Captura.png', 'capture screen', { outputPath: '/ruta/Captura.png' }],
+      ['input text set orientation to portrait expecting angle banana', 'input text', { text: 'set orientation to portrait expecting angle banana' }],
+      ['fold to 120 degrees', 'set hinge angle', { angle: 120 }],
+      ['fold to 120.5 degrees.', 'set hinge angle', { angle: 120.5 }],
+      ['fold closed', 'set hinge angle', { angle: 0 }],
+      ['fold half-open', 'set hinge angle', { angle: 90 }],
+      ['plegar a 135.5°', 'set hinge angle', { angle: 135.5 }],
+      ['desplegar el simulador', 'set hinge angle', { angle: 180 }],
+      ['read posture', 'get posture', {}],
+      ['leer la postura del dispositivo', 'get posture', {}],
+      [
+        'set orientation to portrait upside down expecting angle 120 and active display inner',
+        'set orientation',
+        {
+          orientation: 'PORTRAIT_UPSIDE_DOWN',
+          expectedPosture: { angle: 120, activeDisplay: 'inner' }
+        }
+      ],
+      [
+        'cambiar orientación a horizontal derecha verificando ángulo 90 y pantalla interior',
+        'set orientation',
+        {
+          orientation: 'LANDSCAPE_RIGHT',
+          expectedPosture: { angle: 90, activeDisplay: 'inner' }
+        }
+      ],
+      ['take screenshot of all displays', 'capture screen', { display: 'all' }],
+      ['take screenshot of outer display.', 'capture screen', { display: 'outer' }],
+      ['toma captura de todas las pantallas', 'capture screen', { display: 'all' }],
+      [
+        'toma una captura de todas las pantallas en /tmp/duo.png',
+        'capture screen',
+        { display: 'all', outputPath: '/tmp/duo.png' }
+      ],
+      [
+        'take screenshot of inner display',
+        'capture screen',
+        { display: 'inner' }
+      ]
+    ])('parses "%s" into %s', async (instruction, expectedCommand, expectedParams) => {
+      const result = await parser.parseInstruction(instruction);
+      expect(result.command).toBe(expectedCommand);
+      expect(result.parameters).toEqual(expectedParams);
+    });
+  });
+
+  describe('tvOS Siri Remote and hardware media buttons', () => {
+    it.each([
+      ['press remote up', 'press remote', { action: 'up' }],
+      ['press remote down', 'press remote', { action: 'down' }],
+      ['press remote left', 'press remote', { action: 'left' }],
+      ['press remote right', 'press remote', { action: 'right' }],
+      ['press remote select', 'press remote', { action: 'select' }],
+      ['remote menu', 'press remote', { action: 'menu' }],
+      ['press siri remote down with duration 250', 'press remote', { action: 'down', duration: 250 }],
+      ['pulsar mando arriba', 'press remote', { action: 'up' }],
+      ['pulsar mando abajo con duración 300', 'press remote', { action: 'down', duration: 300 }],
+      ['presionar izquierda en el mando', 'press remote', { action: 'left' }],
+      ['enviar derecha en el control remoto', 'press remote', { action: 'right' }],
+      ['presionar seleccionar en el mando', 'press remote', { action: 'select' }],
+      ['pulsar menú del mando', 'press remote', { action: 'menu' }],
+      ['press device button PLAY_PAUSE', 'press device button', { button: 'PLAY_PAUSE' }],
+      ['press device button play pause for 400 ms', 'press device button', { button: 'PLAY_PAUSE', duration: 400 }],
+      ['press device button volume up', 'press device button', { button: 'VOLUME_UP' }],
+      ['press device button volume-down', 'press device button', { button: 'VOLUME_DOWN' }],
+      ['pulsar botón del dispositivo EJECT con duración 200', 'press device button', { button: 'EJECT', duration: 200 }],
+      ['input text press remote down', 'input text', { text: 'press remote down' }]
+    ])('parses "%s" into %s', async (instruction, expectedCommand, expectedParams) => {
+      const result = await parser.parseInstruction(instruction);
+      expect(result.command).toBe(expectedCommand);
+      expect(result.parameters).toEqual(expectedParams);
+    });
+
+    it.each([
+      'press remote diagonal',
+      'press remote up extra',
+      'press device button TURBO',
+      'pulsar mando diagonal'
+    ])('rejects malformed remote or button instructions: %s', async instruction => {
+      await expect(parser.parseInstruction(instruction)).rejects.toThrow('Could not understand the instruction');
+    });
+  });
+
+  describe('accessibility element activation', () => {
+    it.each([
+      ['tap element "Play"', { marker: 'Play', matchKey: 'AXLabel' }],
+      ['tap element Settings', { marker: 'Settings', matchKey: 'AXLabel' }],
+      ['tap element "0123"', { marker: '0123', matchKey: 'AXLabel' }],
+      ['tap element "TRUE"', { marker: 'TRUE', matchKey: 'AXLabel' }],
+      ['tap element with id "fixtureSecondaryButton"', { marker: 'fixtureSecondaryButton', matchKey: 'AXUniqueId' }],
+      ['activate element by id loginButton', { marker: 'loginButton', matchKey: 'AXUniqueId' }],
+      ['tocar elemento "Reproducir"', { marker: 'Reproducir', matchKey: 'AXLabel' }],
+      ['pulsar elemento con id "fixtureSecondaryButton"', { marker: 'fixtureSecondaryButton', matchKey: 'AXUniqueId' }]
+    ])('parses and preserves verbatim marker for "%s"', async (instruction, expectedParams) => {
+      const parsed = await parser.parseInstruction(instruction);
+      const normalized = await parser.normalizeParameters(parsed);
+      expect(normalized.command).toBe('tap element');
+      expect(normalized.parameters).toEqual(expectedParams);
+      expect(typeof normalized.parameters.marker).toBe('string');
+    });
+
+    it('rejects empty quoted markers on validation', async () => {
+      const parsed = await parser.parseInstruction('tap element ""');
+      const validation = await parser.validateInstruction(parsed);
+      expect(validation.isValid).toBe(false);
+    });
   });
 
   describe('suggestCompletions', () => {
@@ -180,6 +326,39 @@ describe('NLParser', () => {
       expect(command).toHaveProperty('optionalParameters');
       expect(Array.isArray(command.requiredParameters)).toBe(true);
       expect(Array.isArray(command.optionalParameters)).toBe(true);
+    });
+  });
+
+  describe('real device commands', () => {
+    const deviceInstructions: Array<[string, string, Record<string, unknown>]> = [
+      ['create device session', 'create device session', {}],
+      ['create device session with iPhone de Arturo', 'create device session', { deviceName: 'iPhone de Arturo' }],
+      ['connect to physical device 00008101-000A0C123456001E', 'create device session', { deviceName: '00008101-000A0C123456001E' }],
+      ['conectar dispositivo 00008101-000A0C123456001E', 'create device session', { deviceName: '00008101-000A0C123456001E' }],
+      ['crear sesión de dispositivo físico', 'create device session', {}],
+      ['list devices', 'list devices', {}],
+      ['listar dispositivos físicos', 'list devices', {}],
+      ['show all devices', 'list devices', {}],
+      ['check device', 'check device', {}],
+      ['verificar si el dispositivo está conectado', 'check device', {}],
+      ['is device connected', 'check device', {}],
+      ['device info', 'get device info', {}],
+      ['información del dispositivo', 'get device info', {}],
+      ['describe the connected device', 'get device info', {}]
+    ];
+
+    it.each(deviceInstructions)('parses "%s" into %j with %j', async (instruction, command, parameters) => {
+      const result = await parser.parseInstruction(instruction);
+      expect(result.command).toBe(command);
+      expect(result.parameters).toEqual(parameters);
+    });
+
+    it('does not shadow the simulator session command', async () => {
+      const simulator = await parser.parseInstruction('create session with iPhone 17');
+      expect(simulator.command).toBe('create session');
+
+      const device = await parser.parseInstruction('create device session with iPhone de Arturo');
+      expect(device.command).toBe('create device session');
     });
   });
 });

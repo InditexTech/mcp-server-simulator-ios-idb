@@ -52,13 +52,13 @@ serialized as JSON text content; on thrown errors the tool responds with
 | MCP server | `src/mcp/mcp-server.ts` | Exports `createMCPServer()` factory (builds `IDBManager` + `NLParser` + `MCPOrchestrator`) and a **module-level `MCPSimulatorServer` default export**. Registers the `process-instruction` tool on `CallToolRequestSchema` and advertises it to clients via `ListToolsRequestSchema`; all logging goes to `logs/mcp-server.log` via synchronous `logToFile()`. Its own `SIGINT`/`SIGTERM` handlers attempt an async `close()` before exiting; since `src/index.ts` exits immediately on the same signals, which handler runs first is not guaranteed — graceful shutdown on signals is best-effort, not guaranteed. |
 | Orchestrator | `src/orchestrator/MCPOrchestrator.ts` | Coordinates parse → validate → normalize → convert → execute. Dispatches `SEQUENCE` commands (iterating child commands with `stopOnError` semantics) and `CONDITIONAL` commands (async predicate + branch) itself via `executeSequenceCommand`/`executeConditionalCommand`; delegates single commands to `OrchestratorToIDB`. Owns session state, `commandHistory`, and a `sessionCreated`/`sessionTerminated`/`commandExecuted`/`sessionActivated`/`sessionDeactivated` event bus (internal `emit`/listener registry, not Node `EventEmitter`). |
 | Parser | `src/parser/NLParser.ts` | Wraps the `CommandRegistry`; implements `IParser` (`parseInstruction`, `validateInstruction`, `normalizeParameters`). |
-| Command definitions | `src/parser/commands/*.ts` | Per-domain `BaseCommandDefinition` subclasses (Simulator, App, UI, Accessibility, Capture, Debug, Misc) with regex `patterns` (Spanish + English), parameter extractors, examples. |
+| Command definitions | `src/parser/commands/*.ts` | Per-domain `BaseCommandDefinition` subclasses (Simulator, Device, App, UI, Accessibility, Capture, Debug, Misc) with regex `patterns` (Spanish + English), parameter extractors, examples. |
 | Adapter (parser→orchestrator) | `src/adapters/ParserToOrchestrator.ts` | Static Spanish/English phrase → `CommandType` mapping (exact match, then substring match); throws if no mapping exists. |
 | Adapter (orchestrator→IDB) | `src/adapters/OrchestratorToIDB.ts` | `switch` over `CommandType` translating **single** commands to concrete `IDBManager` calls; session resolution falls back with `||` (`command.parameters.sessionId \|\| sessionId \|\| ''`); returns measured `CommandResult`s. |
 | IDB gateway | `src/idb/IDBManager.ts` | Implements `IIDBManager`. Resolves session→UDID internally; shells out via `execFileAsync` only. |
 
 Key interfaces live in:
-- `src/idb/interfaces/IIDBManager.ts` — `IIDBManager`, `SimulatorInfo`, `AppInfo`, `SessionConfig`, `ButtonType`, `AccessibilityInfo`, `CrashLogInfo`.
+- `src/idb/interfaces/IIDBManager.ts` — `IIDBManager`, `SimulatorPlatform`, `SimulatorInfo`, `AppInfo`, `SessionConfig`, `ButtonType`, `RemoteAction`, `AccessibilityMatchKey`, `AccessibilityInfo`, `CrashLogInfo`.
 - `src/parser/interfaces/IParser.ts` — `IParser`, `ParseResult`, `ValidationResult`.
 - `src/orchestrator/interfaces/IOrchestratorCommand.ts` — `IOrchestratorCommand`, `CommandType`, `CommandResult`, `CommandContext`, `SequenceCommand`, `ConditionalCommand`, `CommandFactory`.
 
@@ -68,17 +68,32 @@ There are two distinct pieces of session state; do not conflate them:
 
 - **`IDBManager.sessions: Map<sessionId, udid>`** — the source of truth for
   simulators. `createSimulatorSession(config?)` verifies idb availability via
-  `idb list-targets`, picks a UDID (matching `config.deviceName`
+  `idb list-targets --only simulator` (memoized per `IDBManager` instance and
+  invalidated on failure or `ENOENT`), picks a UDID (matching `config.deviceName`
   case-insensitively against simulator names — a UDID is accepted too for
   ambiguous names — with optionally required `platformVersion`, from
-  `xcrun simctl list devices --json`; if no name is given, Boots simulators
-  are preferred and the first available one otherwise), optionally boots it
-  (`autoboot !== false`), and stores a generated `session_<timestamp>_<counter>` **as the map key**, with the UDID as its
-  value. Every later manager method (`installApp`, `launchApp`, `tap`,
+  `xcrun simctl list devices --json`, skipping `isAvailable: false` entries; if no name or platform is given, booted `iOS` simulators
+  are preferred first and Shutdown `iOS` simulators next so coexisting `tvOS`/`watchOS` runtimes do not hijack default sessions), boots it only when not
+  already `Booted` (`autoboot !== false`), and stores a generated `session_<timestamp>_<counter>` **as the map key**, with the UDID and resolved platform family (`ios` / `tvos` / …) tracked internally. Coordinate touch (`tap`, `swipe`) and mobile posture (`setHingeAngle`, `setOrientation`) operations fail fast on `tvos` sessions with guidance toward Siri Remote (`pressRemote`) and accessibility element activation (`tapElement`). Native macOS / Mac Catalyst UI automation is outside this architecture because CoreSimulator provides no macOS simulator and `idb_companion`'s `MacDevice` omits HID, accessibility, screenshots, video, and log streaming. Every later manager method (`installApp`, `launchApp`, `tap`,
   `takeScreenshot`, …) looks the UDID up by `sessionId` key and throws
   `Session not found: ${sessionId}` if absent.
   By-UDID variants (`bootSimulatorByUDID`, `shutdownSimulatorByUDID`) bypass
   the map deliberately for UDID-addressed commands.
+  **Real-device sessions** (`createDeviceSession`, issue #22) write into the
+  same `sessions` map and the same session-id namespace, additionally tagging
+  the session kind (`simulator` / `device`). `createDeviceSession` lists
+  `idb list-targets --only device --json` — never boots anything — and
+  requires an explicit `deviceName` (name or UDID) when more than one device
+  is paired. Device sessions share the idb commands idb itself supports on
+  devices (app lifecycle, logs, crash logs, screenshots, `open url`); every
+  simulator-only operation (boot/shutdown/focus via `simctl`, hinge/posture/
+  orientation, video recording, coordinate taps, swipes, HID text/keys,
+  display selection) fails fast through the session-kind guards
+  (`requireSimulatorSession`, `requireBootedTargetSession`,
+  `requireSimulatorHid`) with guidance instead of an idb-internal error.
+  Session-generic methods (`terminateSimulatorSession`,
+  `listSimulatorSessions`, app lifecycle, logs, screenshots) are
+  kind-agnostic on purpose; only the guards are kind-specific.
 - **`MCPOrchestrator.activeSessionId: string | null`** — the orchestrator's
   *current working session*. After a successful `CREATE_SIMULATOR_SESSION`, the
   returned session id is stored and used as the default `sessionId` argument
@@ -159,24 +174,32 @@ pointer.
 
 ## Testing and external dependencies
 
-- Jest + ts-jest, ESM (`NODE_OPTIONS=--experimental-vm-modules`), suites under
+- Jest + SWC, ESM (`NODE_OPTIONS=--experimental-vm-modules`), suites under
   `src/idb/__tests__/`, `src/orchestrator/__tests__/`,
   `src/parser/__tests__/`. Unit tests spy on `IDBManager`'s private
   `executeCommand` or inject mock collaborators — no real simulator calls.
+  SWC transpiles TypeScript as ESM; `npm run typecheck` independently checks
+  source and tests using TypeScript 7 without emitting files.
+- The toolchain uses Node 24 LTS (CI: 24.22.1) and npm 12.2.0, with Node 24
+  types. CI uses the `macos-26` ARM64 image for the native idb prerequisites.
 - External binaries and installers, each with its own source:
   - **Xcode** provides `xcrun` and its `simctl` subcommand (device listing,
     boot, shutdown). Xcode with iOS simulators installed is a stated
     requirement.
   - **`idb` CLI** (facebook/idb — UI interaction, app install/launch/
-    terminate, screenshots, logs) comes from the `idb-companion`
-    Homebrew formula plus the `fb-idb` **Python** client installed with `pip`.
-  - **Homebrew** is the installer channel for `idb-companion`
-    (`brew tap facebook/fb && brew install idb-companion`), and a Python
-    virtual environment receives `pip install --upgrade pip` followed by
-    `pip install fb-idb`; both run via `scripts/install_dependencies.sh`
-    during `npm install`/`npm ci` (macOS + Homebrew + active venv required).
-  - `IDBManager` validates idb availability before simulator operations via
-    `idb list-targets`.
+    terminate, screenshots, logs) and **`idb_companion`** come from the official
+    `meta/fb/idb` Homebrew metapackage, currently 1.7.8. Its `idb-cli`
+    dependency owns the Python environment; `idb-companion` owns the native
+    executable and adjacent resources.
+  - **Homebrew** installation runs via `scripts/install_dependencies.sh`
+    during `npm install`/`npm ci` (macOS 15+, arm64, Homebrew and Xcode 26+
+    required). The script verifies executable provenance and matching versions;
+    on Homebrew versions with trust controls, it trusts only the three idb
+    formulae. No project Python venv is used. Homebrew follows the current stable tap,
+    independently of `package-lock.json`.
+  - `IDBManager` validates idb availability once per instance before simulator
+    operations via `idb list-targets --only simulator` (re-checking if
+    verification fails or `idb` fails with `ENOENT`).
 
 ## Adding a new command
 
